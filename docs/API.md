@@ -67,7 +67,27 @@ type PriceLevel = {
 
 `MarketDepth` contains `market_id`, `buys`, `sells`, and `updated_at_ms`. Each side is a `PriceLevel[]`.
 
-The complete fields for `Market`, `MarketTicker`, `Trade`, `FundingPayment`, and `Liquidation` are defined in [src/types.ts](../src/types.ts). Price, quantity, payment, and rate fields use strings; time fields ending in `_ms` use numeric milliseconds.
+The complete fields for `Market`, `MarketTicker`, `Trade`, `FundingPayment`, and `Liquidation` (with its `Liquidation*` helper types) are defined in [src/types.ts](../src/types.ts). Price, quantity, payment, and rate fields use strings; time fields ending in `_ms` use numeric milliseconds.
+
+### Liquidations
+
+- The API returns one row per market. `liquidation_id` can repeat across rows, so use `liquidation_id` + `market_id` as the unique key.
+- `filled_value` is the value actually liquidated. `position_before` can be larger, notably for `OnBook` liquidations that only reduce the position.
+- `outcome`, `trigger`, and `margin_group` list the known values but accept any string. Handle unknown values with a default branch.
+- `outcome_detail` depends on `outcome` and is null for `OrdersCancelled`. Narrow it with `isLiquidationOutcome` (below) or by shape: `"order_id" in detail` for `OnBook`, `"reason" in detail` for `Takeover`, `"fund" in detail` for `InsuranceTakeover`. A future outcome may carry a different shape.
+- Many fields are nullable, including `margin_group`, `mark_price`, `position_before`, `filled_value`, and `sequencer_tx_hash`. Check for null before using them.
+
+`isLiquidationOutcome(row, outcome)` checks the outcome and narrows `outcome_detail` to the matching type:
+
+```ts
+if (isLiquidationOutcome(row, "OnBook")) {
+  console.log(row.outcome_detail.filled);
+}
+```
+
+`takeover`, `fund`, and `shortfall` have only been observed as null, so they are typed as `unknown`.
+
+> **Breaking type change:** `Liquidation` no longer declares `liquidator_id` or `positions`, which are absent from current API responses. Read `liquidator_id` from `outcome_detail` (`Takeover` and `InsuranceTakeover`), and replace `positions` with `market_id`, `position_before`, `position_after`, and `trades`. Runtime behavior is unchanged.
 
 Types are compile-time declarations, not runtime validators. The request layer unwraps an object-valued `data` envelope and preserves a response whose `data` field is an array. For list responses, it exposes the API's `pagination.next_cursor` as `Page.next_cursor`, preserving the original response fields. Responses that already use a top-level `next_cursor` remain supported. It does not normalize other response shapes.
 
