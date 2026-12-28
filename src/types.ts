@@ -18,31 +18,66 @@ export type PriceLevel = { price_level: string; volume: string };
 export type MarketDepth = { market_id: string; buys: PriceLevel[]; sells: PriceLevel[]; updated_at_ms: number };
 export type Trade = { id: string; market_id: string; side: string; buyer_account_id: string; seller_account_id: string; price: string; volume: string; buyer_fee_paid: string; seller_fee_paid: string; created_at_ms: number };
 export type FundingPayment = { id: string; market_id: string; account_id: string; payment: string; position_side: string; position_size: string; rate?: string | null; updated_at_ms: number };
-/** Position snapshot. `direction` is null when the position is flat (`size` "0"). */
+/** Position snapshot around a liquidation. A flat position has `direction: null` and `size: "0"`. */
 export type LiquidationPosition = { direction: "Long" | "Short" | null; size: string; revision: number };
 export type LiquidationTrade = { trade_id: number; size: string; price: string };
-/** Known values, open to future ones. */
+/** Known values; the API may add others. */
 export type LiquidationOutcome = "Takeover" | "OnBook" | "OrdersCancelled" | "InsuranceTakeover" | (string & {});
 export type LiquidationTrigger = "Requested" | "OwnOrder" | (string & {});
 export type LiquidationMarginGroup = "Cross" | "Isolated" | (string & {});
-/** Shape depends on `outcome`; narrow with `in` (e.g. `"order_id" in detail`). `unknown` fields have only been observed as null. */
-export type LiquidationOutcomeDetail =
-  /** OnBook */
-  | { order_id: string; limit_price: string; requested: string; filled: string; trade_ids: number[]; takeover: unknown }
-  /** Takeover */
-  | { reason: string; liquidator_id: string; trade_id: number; size: string; price: string; buffer: string | null }
-  /** InsuranceTakeover */
-  | { liquidator_id: string; trade_id: number; size: string; price: string; fund: unknown; shortfall: unknown };
-/** One row per market: `liquidation_id` can repeat, so the unique key is `liquidation_id` + `market_id`. */
-export type Liquidation = { liquidation_id: number; market_id: string; account_id: string; margin_group: LiquidationMarginGroup | null; trigger: LiquidationTrigger; requested_by: string | null; mark_price: string | null; cancelled_order_ids: string[] | null; cancelled_conditional_ids: string[] | null;
-  /** Position before liquidation; can exceed the liquidated amount (OnBook). */
+/** `outcome_detail` when `outcome` is "Takeover". */
+export type LiquidationTakeoverDetail = { reason: "Backstop" | (string & {}); liquidator_id: string; trade_id: number; size: string; price: string; buffer: string | null };
+/** `outcome_detail` when `outcome` is "OnBook". */
+export type LiquidationOnBookDetail = { order_id: string; limit_price: string; requested: string; filled: string; trade_ids: number[];
+  /** Only ever observed as null, so its non-null shape is not known. */
+  takeover: unknown;
+};
+/** `outcome_detail` when `outcome` is "InsuranceTakeover". */
+export type LiquidationInsuranceTakeoverDetail = { liquidator_id: string; trade_id: number; size: string; price: string;
+  /** Only ever observed as null, so its non-null shape is not known. */
+  fund: unknown;
+  /** Only ever observed as null, so its non-null shape is not known. */
+  shortfall: unknown;
+};
+/**
+ * Known detail shapes. Narrow with a key check: `"reason" in detail` (Takeover),
+ * `"order_id" in detail` (OnBook) or `"fund" in detail` (InsuranceTakeover).
+ * An outcome added to the API later may carry a shape not listed here.
+ */
+export type LiquidationOutcomeDetail = LiquidationTakeoverDetail | LiquidationOnBookDetail | LiquidationInsuranceTakeoverDetail;
+/**
+ * One liquidation in one market. `liquidation_id` alone is not unique: the same id can appear
+ * in several markets, so use `liquidation_id` + `market_id` as the key.
+ * Prices, sizes and values are decimal strings.
+ */
+export type Liquidation = {
+  liquidation_id: number;
+  market_id: string;
+  account_id: string;
+  /** Null on older records. */
+  margin_group: LiquidationMarginGroup | null;
+  trigger: LiquidationTrigger;
+  requested_by: string | null;
+  /** Null on older records. */
+  mark_price: string | null;
+  /** Null on older records; an empty array means nothing was cancelled. */
+  cancelled_order_ids: string[] | null;
+  /** Null on older records; an empty array means nothing was cancelled. */
+  cancelled_conditional_ids: string[] | null;
   position_before: LiquidationPosition | null;
   position_after: LiquidationPosition | null;
   outcome: LiquidationOutcome;
-  /** Null when nothing was traded (OrdersCancelled). */
+  /** Shape depends on `outcome`; null for "OrdersCancelled". */
   outcome_detail: LiquidationOutcomeDetail | null;
-  trade_ids: number[]; trades: LiquidationTrade[]; average_price: string | null;
-  /** Value actually liquidated (sum of trade size × price), not the value of `position_before`. */
+  trade_ids: number[];
+  /** Empty when only orders were cancelled. */
+  trades: LiquidationTrade[];
+  /** Null when nothing was traded. */
+  average_price: string | null;
+  /** Amount actually liquidated (sum of size × price over `trades`), not the initial position value. Null when nothing was traded. */
   filled_value: string | null;
-  created_at_ms: number; sequencer_tx_hash: string | null; node_state_version: string;
+  created_at_ms: number;
+  /** Null on older records. */
+  sequencer_tx_hash: string | null;
+  node_state_version: string;
 };

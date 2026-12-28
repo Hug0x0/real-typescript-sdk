@@ -1,6 +1,6 @@
 import { collect, paginate } from "./pagination.js";
 import { describe, expect, it } from "vitest"; import { RealApiError } from "./errors.js"; import { RealIndexerClient } from "./client.js";
-import type { Liquidation } from "./index.js";
+import { isLiquidationOutcome, type Liquidation } from "./index.js";
 describe("RealIndexerClient", () => { it("unwraps single-resource responses", async () => { const client = new RealIndexerClient({ fetch: async () => new Response(JSON.stringify({ data: { market_id: "btc", buys: [], sells: [], updated_at_ms: 1 } })) }); expect((await client.marketDepth("btc")).market_id).toBe("btc"); }); it("throws a structured API error", async () => { const client = new RealIndexerClient({ fetch: async () => new Response("nope", { status: 429 }) }); await expect(client.health()).rejects.toBeInstanceOf(RealApiError); }); });
 it("maps friendly pagination to REAL query fields", async () => { let requested = ""; const client = new RealIndexerClient({ fetch: async (input) => { requested = String(input); return new Response(JSON.stringify({ data: [] })); } }); await client.marketTickers({ limit: 25, cursor: "next" }); expect(requested).toContain("p%5Bs%5D=25"); expect(requested).toContain("p%5Bc%5D=next"); });
 
@@ -97,5 +97,16 @@ describe("liquidations", () => {
   it("accepts future outcome, trigger, and margin group values", () => {
     const future: Liquidation = { ...ordersCancelled, outcome: "NewOutcome", trigger: "NewTrigger", margin_group: "NewGroup" };
     expect(future.outcome).toBe("NewOutcome");
+  });
+
+  it("narrows outcome details by outcome", async () => {
+    const data = await load();
+    const summaries = [...data, { ...ordersCancelled, outcome: "NewOutcome" } as Liquidation].map((row) => {
+      if (isLiquidationOutcome(row, "OnBook")) return row.outcome_detail.filled;
+      if (isLiquidationOutcome(row, "Takeover")) return row.outcome_detail.reason;
+      if (isLiquidationOutcome(row, "OrdersCancelled")) return row.outcome_detail;
+      return row.outcome;
+    });
+    expect(summaries).toEqual(["0.0640", "Backstop", null, "NewOutcome"]);
   });
 });
